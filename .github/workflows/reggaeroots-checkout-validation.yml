@@ -1,0 +1,33 @@
+name: Validar checkout Reggaeroots
+on:
+  pull_request:
+    paths:
+      - checkout.php
+      - tests/checkout-test.php
+      - .github/workflows/reggaeroots-checkout-validation.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar PHP
+        run: |
+          php -v
+          php -l checkout.php
+          php -l tests/checkout-test.php
+          php tests/checkout-test.php
+      - name: Verificar HTTP local sem seguir redirecionamentos
+        shell: bash
+        run: |
+          php -S 127.0.0.1:8081 -t . >/tmp/rr-checkout.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --retry 6 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8081/checkout.php >/dev/null
+          curl -sS -D /tmp/rr-headers -o /dev/null 'http://127.0.0.1:8081/checkout.php?products=1%3A1&coupon=CURSO_10'
+          grep -qi '^Location: https://pay.hotmart.com/R100577930F?off=yd6e5mh0&hotfeature=32&sck=meta_shops&offDiscount=CURSO_10' /tmp/rr-headers
+          test "$(curl -sS -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8081/checkout.php?products=2%3A1')" = 400
+          test "$(curl -sS -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8081/checkout.php?products=1%3A2')" = 400
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/checkout.php)" = 405
